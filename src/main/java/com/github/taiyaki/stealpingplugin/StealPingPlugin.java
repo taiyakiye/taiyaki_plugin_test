@@ -21,11 +21,12 @@ import com.comphenix.protocol.events.PacketEvent;
 import com.comphenix.protocol.wrappers.WrappedChatComponent;
 import com.comphenix.protocol.wrappers.WrappedServerPing;
 import com.comphenix.protocol.wrappers.WrappedServerPing.CompressedImage;
-import com.github.taiyaki.stealpingplugin.old.ChatSoundListener;
+//import com.github.taiyaki.stealpingplugin.old.ChatSoundListener;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import old.BinderCommand;
 
 public final class StealPingPlugin extends JavaPlugin implements CommandExecutor{
 	// サーバー直下の icons/locked/alert.png を指定
@@ -68,10 +69,15 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 				new LoginListener(this.ipManager),
 				this
 			);
-		getServer().getPluginManager().registerEvents(
+		
+		/*
+		 * getServer().getPluginManager().registerEvents(
 				new ChatSoundListener(this), 
 				this
 				);
+		 */
+		
+		getServer().getPluginManager().registerEvents(this.binderCommand, this);
 		
 		// config.yml がなければ resources からコピーして自動生成
 		saveDefaultConfig();

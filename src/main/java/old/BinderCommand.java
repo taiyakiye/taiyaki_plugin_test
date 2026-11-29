@@ -1,12 +1,7 @@
-package com.github.taiyaki.stealpingplugin;
-
-import com.github.taiyaki.stealpingplugin.entities.Binder;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
+package old;
 
 import java.io.File;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -18,25 +13,40 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
-import org.bukkit.Sound;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Display.Billboard;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.util.Transformation;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
+import com.github.taiyaki.stealpingplugin.StealPingPlugin;
+import com.github.taiyaki.stealpingplugin.entities.Binder;
+import com.github.taiyaki.stealpingplugin.listeners.BinderCardListener;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+
 public class BinderCommand implements CommandExecutor {
-	private final Map<UUID, ItemDisplay> activeBinders = new HashMap<>();
-	
+	// コンストラクタ受け取り
 	private final StealPingPlugin plugin;
+	private final BinderCardListener cardListener;
+	
+	private final Map<UUID, ItemDisplay> activeBinders = new HashMap<>();
+	// 右クリックの保存内容
+	private final Map<UUID, Interaction> interactions = new HashMap<>();
+	// カードの描画ItemDisplay用のMap
+	private final Map<UUID, ItemDisplay> cardDisplays = new HashMap<>();
+	// カードの描画ItemDisplayのTransformationを保存するMap
+	private final Map<UUID, Transformation> cardTransMap = new HashMap<>();
+	
 	// 改行インデント付きで見やすく出力するGsonインスタンス
 	private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
 	
@@ -46,18 +56,36 @@ public class BinderCommand implements CommandExecutor {
 	private float scale;
 	private long delay;
 	
+	private float cardScale;
+	
 	private Binder.playSound soundConfig;
 	private Binder.spawnParticle particleConfig;
 	private Binder.Translation translation;
 	
 	// Transformationの保持をする変数
 	private Transformation cachedInitialTransform;
+	private Transformation cachedInitialCardTrans;
+	
 	private ItemStack[] cachedModels;
 	
-	public BinderCommand(StealPingPlugin plugin) {
+	public BinderCommand(StealPingPlugin plugin, BinderCardListener cardListener) {
 		this.plugin = plugin;
+		this.cardListener = cardListener;
 		// 起動時に1回だけ読み込む
 		loadConfig();
+	}
+	// カードのtransfomationのgetter
+	public Transformation getCardTransformation() {
+		return cachedInitialCardTrans;
+	}
+	
+	// cardDisplaysのtransformation
+	public void setCardDisplays(UUID uuid, ItemDisplay cardDisplay) {
+		cardDisplays.put(uuid, cardDisplay);
+	}
+	
+	public ItemDisplay getCardDisplays(UUID uuid) {
+		return cardDisplays.get(uuid);
 	}
 	
 	// config.yml から値を読み込んで変数にセットするメソッド
@@ -100,6 +128,15 @@ public class BinderCommand implements CommandExecutor {
 					new AxisAngle4f(),						// leftRotation(回転なし)
 					new Vector3f(scale, scale, scale),		// scale
 					new AxisAngle4f()						// rightRotation(回転なし)
+					);
+			
+			// cardDisplay側も準備
+			this.cardScale = (float)data.scale*0.25f;
+			this.cachedInitialCardTrans = new Transfomation(
+					new Vector3f((float)translation.x,(float)translation.y,(float)translation.z),
+					new AxisAngle4f(),
+					new Vector3f(cardScale, cardScale, cardScale),
+					new AxisAngle4f()
 					);
 			
 			// ItemStack(1000,1001)もあらかじめ生成してキャッシュしておく。
@@ -187,20 +224,34 @@ public class BinderCommand implements CommandExecutor {
 			    }
 			}, delay);
 			
-			 // 召喚後ずっとプレイヤーを追跡する
+			// 本が開ききったタイミングで当たり判定を一つ召喚
+			long openDelay = Math.max(1L, delay) * (cachedModels.length - 1);
+			Bukkit.getScheduler().runTaskLater(plugin, ()->{
+				if(!display.isValid()) return;
+				
+				Location interLoc = getTestSlotLocation(getBinderTargetLocation(player));
+				Interaction interaction = player.getWorld().spawn(interLoc, Interaction.class, entity -> {
+					entity.setInteractionWidth(0.25f);
+					entity.setInteractionHeight(0.30f);
+				});
+				testInteractions.put(player.getUniqueId(), interaction);
+			}, openDelay);
+			
+			// 召喚後ずっとプレイヤーを追跡する
 			new BukkitRunnable() {
 				@Override
 				public void run() {
 					// バインダーが消えた、またはプレイヤーがログアウトしたら追跡を終了
 					if(!display.isValid() || !player.isOnline()) {
-						if(display.isValid()) {
-							display.remove();
-						}
+						if(display.isValid()) display.remove();
+						cardListener.removeAll(uuid);					
 						
 						this.cancel();
 						return;
 					}
 					display.teleport(getBinderTargetLocation(player));
+					cardDisplay.teleport(getBinderTargetLocation(player));
+					
 				}
 			}.runTaskTimer(plugin, 1L, 2L); // コマンド終了後も2tickごとにずっと動き続ける
 			
@@ -210,6 +261,18 @@ public class BinderCommand implements CommandExecutor {
 		}
 		
 		return true;
+	}
+	
+	// 当たり判定(Interaction)用のワールド座標を計算
+	private Location getTestSlotLocation(Location baseLoc) {
+		Vector forward = baseLoc.getDirection().normalize();
+		Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
+		Vector up = right.clone().crossProduct(forward).normalize();
+		
+		return baseLoc.clone()
+				.add(right)
+				.add(up)
+				.add(forward);
 	}
 	
 	// 指定した CustomModelData を持つアイテムを生成するヘルパー
@@ -223,7 +286,8 @@ public class BinderCommand implements CommandExecutor {
 		return item;
 	}
 	
-	private Location getBinderTargetLocation(Player player) {
+	// バインダーをプレイヤーの視線から30度傾けて召喚する用の座標処理
+	public static Location getBinderTargetLocation(Player player) {
 		Location loc = player.getEyeLocation();
 		loc.setPitch(player.getLocation().getPitch() + 30f);
 		return loc;
