@@ -1,5 +1,7 @@
 package binder;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +18,8 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 import com.github.taiyaki.stealpingplugin.StealPingPlugin;
 
@@ -36,6 +40,25 @@ public class BinderManager{
 	public BinderManager(StealPingPlugin plugin) {
 		this.plugin = plugin;
 		this.ownerKey = new NamespacedKey(plugin, "binder_owner");
+		
+		// 起動時に1度だけ読み込む
+		loadConfig();
+	}
+	
+	public void loadConfig() {
+		File jsonFile = new File(plugin.getDataFolder(), "entities/binder.json");
+		
+		try {
+			// ファイルがなければ初期化(new Binder()) で自動作成する
+			if(!jsonFile.exists()) {
+				this.data = Binder.createDefault(jsonFile);
+			}
+			
+			// JSONファイルを読み込んでBinderクラスに変換する
+			
+		} catch(IOException e) {
+			
+		}
 	}
 	
 	// BinderCommand から呼ばれる処理
@@ -133,7 +156,10 @@ public class BinderManager{
 		
 		// カードのtransformationは後で書く必要がある。
 		Transformation cardTrans = new Transformation(
-				
+				new Vector3f((float)translation.x,(float)translation.y,(float)translation.z),
+				new AxisAngle4f(),
+				new Vector3f(cardScale, cardScale, cardScale),
+				new AxisAngle4f()
 				);
 		
 		session.cardDisplay = player.getWorld().spawn(getBinderTargetLocation(player), ItemDisplay.class, entity -> {
