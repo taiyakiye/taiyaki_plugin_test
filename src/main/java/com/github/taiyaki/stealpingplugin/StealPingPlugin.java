@@ -1,6 +1,5 @@
 package com.github.taiyaki.stealpingplugin;
 
-
 import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -23,10 +22,12 @@ import com.comphenix.protocol.wrappers.WrappedServerPing;
 import com.comphenix.protocol.wrappers.WrappedServerPing.CompressedImage;
 //import com.github.taiyaki.stealpingplugin.old.ChatSoundListener;
 
+import binder.BinderCardListener;
+import binder.BinderCommand;
+import binder.BinderManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import old.BinderCommand;
 
 public final class StealPingPlugin extends JavaPlugin implements CommandExecutor{
 	// サーバー直下の icons/locked/alert.png を指定
@@ -39,7 +40,7 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 	private WrappedChatComponent cachedAllowedMotd;
 	private WrappedChatComponent cachedDeniedMotd;
 	
-	private BinderCommand binderCommand;
+	private BinderManager binderManager;
 	private IpWhitelistManager ipManager;
 	//private ChatSoundListener chatSoundListener;
 	private OnHttpServer otpServer;
@@ -54,14 +55,14 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 		this.otpServer = new OnHttpServer(this.ipManager);
 		this.otpServer.start(8080);
 		// BinderCommandの登録
-		this.binderCommand = new BinderCommand(this);
+		this.binderManager = new BinderManager(this);
 		
 		// コマンド処理を担当するクラスとして自身(this)を登録
 		if(getCommand("spp") != null) {
 			getCommand("spp").setExecutor(this);
 		}
 		if(getCommand("b") != null) {
-			getCommand("b").setExecutor(this.binderCommand);
+			getCommand("b").setExecutor(new BinderCommand(binderManager));
 		}
 		
 		// 2. イベントリスナー登録
@@ -77,7 +78,8 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 				);
 		 */
 		
-		getServer().getPluginManager().registerEvents(this.binderCommand, this);
+		getServer().getPluginManager().registerEvents(
+				new BinderCardListener(binderManager), this);
 		
 		// config.yml がなければ resources からコピーして自動生成
 		saveDefaultConfig();
@@ -164,8 +166,8 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 			if(this.ipManager != null) {
 				this.ipManager.loadFromFile();
 			}
-			if(this.binderCommand != null) {
-				this.binderCommand.loadConfig();
+			if(this.binderManager != null) {
+				this.binderManager.loadConfig();
 			}
 			
 			//if(this.chatSoundListener != null) {

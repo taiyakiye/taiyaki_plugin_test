@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.Display.Billboard;
 import org.bukkit.entity.Interaction;
@@ -40,13 +41,13 @@ public class BinderManager{
 	
 	// 事前に読み込んだJSON設定を保存する
 	public record BinderCache(
-		float scale,
+		double scale,
 		long delay,
 		
 		Binder.playSound soundConfig,
 		Binder.spawnParticle particleConfig,
 		Binder.Translation translation,
-		Transformation bookTransform,
+		Transformation BookTrans,
 		ItemStack[] models
 	) {}
 	
@@ -72,7 +73,7 @@ public class BinderManager{
 		File jsonFile = new File(plugin.getDataFolder(), "entities/binder.json");
 		
 		try {
-			Binder binderConfig;
+			Binder binderConfig = null;
 			
 			// ファイルがなければ初期化(new Binder()) で自動作成する
 			if(!jsonFile.exists()) {
@@ -91,7 +92,7 @@ public class BinderManager{
 			float tz = (float)binderConfig.translation.z / 16f;
 		
 			float scale = (float)binderConfig.scale;
-			float delay = (long)binderConfig.delay;
+			long delay = (long)binderConfig.delay;
 
 			plugin.getLogger().info(String.format(
 					"[Debug:BinderConfig] raw=(%.2f, %.2f, %.2f) -> scaled=(%.3f, %.3f, %.3f), scale=%.2f, delay=%d",
@@ -107,8 +108,7 @@ public class BinderManager{
 					new AxisAngle4f()
 			);
 			
-			ItemStack[] models = { createBinder };
-			
+			ItemStack[] models = { createBinderItem(1000),createBinderItem(1001) };
 			
 			// 最後にすべてまとめて BinderCache へ格納
 			this.cache = new BinderCache(
@@ -147,8 +147,9 @@ public class BinderManager{
 		// 本(ItemDisplay)の召喚
 		session.bookDisplay = player.getWorld().spawn(baseLoc, ItemDisplay.class, entity -> {
 			// ここにモデルやTransformationの設定を入れる
+			entity.setItemStack(this.cache.models[0]);
 			entity.setBillboard(Billboard.FIXED);
-			entity.setTeleportDuration(2);
+			entity.setTransformation(this.cache.BookTrans);
 		});
 		
 		// 当たり判定(Interaction)の召喚+所有者UUIDの書き込み
@@ -159,6 +160,29 @@ public class BinderManager{
 		});
 		
 		sessions.put(uuid, session);
+		
+		// 効果音とパーティクルを出す
+		// 座標の設定
+		Location effectLoc = player.getEyeLocation().add(player.getLocation().getDirection().multiply(0.9));
+		
+		// playsound
+		player.getWorld().playSound(
+				effectLoc,                   		// 音を鳴らす座標 (Location)
+				this.cache.soundConfig.sound, 		// 音の種類 (Sound enum)
+				this.cache.soundConfig.volume,		// 音量 (1.0f = 標準)
+				this.cache.soundConfig.pitch		// ピッチ (0.5f〜2.0f / 低いほど重低音)
+		);
+					
+		// パーティクルの発生
+		player.getWorld().spawnParticle(
+				Particle.valueOf(this.cache.particleConfig.particle),	// パーティクルの種類 (Particle enum)
+				effectLoc,												// 発生させる座標 (Location)
+				this.cache.particleConfig.count,						// 粒の数
+				this.cache.particleConfig.delta.x,						// X, Y, Z の散らばり範囲（ブロック単位）
+				this.cache.particleConfig.delta.y,
+				this.cache.particleConfig.delta.z,
+				this.cache.particleConfig.speed							// 粒が飛び散るスピード  				
+		);
 		
 		// 追従ループ(本、当たり判定、)
 		new BukkitRunnable() {
@@ -222,18 +246,12 @@ public class BinderManager{
 		displayItem.setAmount(1);
 		
 		// カードのtransformationは後で書く必要がある。
-		Transformation cardTrans = new Transformation(
-				new Vector3f((float)translation.x,(float)translation.y,(float)translation.z),
-				new AxisAngle4f(),
-				new Vector3f(cardScale, cardScale, cardScale),
-				new AxisAngle4f()
-				);
+		Transformation cardTrans = this.cache.BookTrans;
 		
 		session.cardDisplay = player.getWorld().spawn(getBinderTargetLocation(player), ItemDisplay.class, entity -> {
 			entity.setItemStack(displayItem);
 			entity.setBillboard(Billboard.FIXED);
 			entity.setTransformation(cardTrans);
-			entity.setTeleportDuration(2);
 		});
 		player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 0.9f);
 	}
@@ -254,6 +272,7 @@ public class BinderManager{
 	public Location getBinderTargetLocation(Player player) {
 		Location loc = player.getEyeLocation();
 		loc.setYaw(player.getLocation().getYaw());
+		return loc;
 	}
 	
 	private Location getSlotLocation(Location baseLoc) {
