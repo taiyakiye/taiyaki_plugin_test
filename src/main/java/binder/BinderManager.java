@@ -1,12 +1,15 @@
 package binder;
 
 import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.entity.Display.Billboard;
@@ -14,6 +17,7 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Transformation;
@@ -22,10 +26,29 @@ import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
 import com.github.taiyaki.stealpingplugin.StealPingPlugin;
+import com.github.taiyaki.stealpingplugin.entities.Binder;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 
 public class BinderManager{
 	private final StealPingPlugin plugin;
 	private final NamespacedKey ownerKey;
+	private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
+	
+	// Binderのcache作成
+	private BinderCache cache;
+	
+	// 事前に読み込んだJSON設定を保存する
+	public record BinderCache(
+		float scale,
+		long delay,
+		
+		Binder.playSound soundConfig,
+		Binder.spawnParticle particleConfig,
+		Binder.Translation translation,
+		Transformation bookTransform,
+		ItemStack[] models
+	) {}
 	
 	// 一人分の召喚中エンティティをひとまとめにする内部クラス
 	private static class BinderSession{
@@ -49,15 +72,59 @@ public class BinderManager{
 		File jsonFile = new File(plugin.getDataFolder(), "entities/binder.json");
 		
 		try {
+			Binder binderConfig;
+			
 			// ファイルがなければ初期化(new Binder()) で自動作成する
 			if(!jsonFile.exists()) {
-				this.data = Binder.createDefault(jsonFile);
+				binderConfig = Binder.createDefault(jsonFile);
 			}
+			// binderConfigに値がなければ作る
+			if(binderConfig == null) binderConfig = new Binder();
 			
 			// JSONファイルを読み込んでBinderクラスに変換する
+			try(FileReader reader = new FileReader(jsonFile, StandardCharsets.UTF_8)){
+				binderConfig = gson.fromJson(reader, Binder.class);
+			}
+			
+			float tx = (float)binderConfig.translation.x / 16f;
+			float ty = (float)binderConfig.translation.y / 16f;
+			float tz = (float)binderConfig.translation.z / 16f;
+		
+			float scale = (float)binderConfig.scale;
+			float delay = (long)binderConfig.delay;
+
+			plugin.getLogger().info(String.format(
+					"[Debug:BinderConfig] raw=(%.2f, %.2f, %.2f) -> scaled=(%.3f, %.3f, %.3f), scale=%.2f, delay=%d",
+					binderConfig.translation.x, binderConfig.translation.y, binderConfig.translation.z, 
+					tx, ty, tz, scale, delay
+			));
+			
+			// Binderのtransformを作成
+			Transformation bookTransform = new Transformation(
+					new Vector3f(tx,ty,tz),
+					new AxisAngle4f(),
+					new Vector3f(scale,scale,scale),
+					new AxisAngle4f()
+			);
+			
+			ItemStack[] models = { createBinder };
+			
+			
+			// 最後にすべてまとめて BinderCache へ格納
+			this.cache = new BinderCache(
+					binderConfig.scale,
+					binderConfig.delay,
+					
+					binderConfig.playsound,
+					binderConfig.spawnParticle,
+					binderConfig.translation,
+					bookTransform,
+					models
+			);
+			
 			
 		} catch(IOException e) {
-			
+			plugin.getLogger().severe("binder.json の読み込みに失敗しました: "+ e.getMessage());
 		}
 	}
 	
@@ -169,6 +236,17 @@ public class BinderManager{
 			entity.setTeleportDuration(2);
 		});
 		player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 0.9f);
+	}
+	
+	// 指定した CustomModelData を持つアイテムを生成するヘルパー
+	private ItemStack createBinderItem(int modelData) {
+		ItemStack item = new ItemStack(Material.FEATHER);
+		ItemMeta meta = item.getItemMeta();
+		if(meta != null) {
+			meta.setCustomModelData(modelData);
+			item.setItemMeta(meta);
+		}
+		return item;
 	}
 	
 	// 座標計算ヘルパー

@@ -30,7 +30,6 @@ import org.joml.Vector3f;
 
 import com.github.taiyaki.stealpingplugin.StealPingPlugin;
 import com.github.taiyaki.stealpingplugin.entities.Binder;
-import com.github.taiyaki.stealpingplugin.listeners.BinderCardListener;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
@@ -103,7 +102,7 @@ public class BinderCommand implements CommandExecutor {
 				this.data = gson.fromJson(reader, Binder.class);
 				if(this.data == null) this.data = new Binder();
 				
-				// playSOund　の集まりを1つの変数にくくって取り出す
+				// playSound　の集まりを1つの変数にくくって取り出す
 				this.soundConfig = data.playsound;
 				this.particleConfig = data.spawnParticle;
 				this.translation = data.translation;
