@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -22,7 +23,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Transformation;
-import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
@@ -48,6 +48,7 @@ public class BinderManager{
 		Binder.spawnParticle particleConfig,
 		Binder.Translation translation,
 		Transformation BookTrans,
+		Transformation CardTrans,
 		ItemStack[] models
 	) {}
 	
@@ -108,6 +109,16 @@ public class BinderManager{
 					new AxisAngle4f()
 			);
 			
+			// カードのtransformを作成
+			float cardScale = (float)scale*0.25f;
+			
+			Transformation cardTransform = new Transformation(
+					new Vector3f(tx,ty,tz),
+					new AxisAngle4f(),
+					new Vector3f(cardScale, cardScale, cardScale),
+					new AxisAngle4f()
+			);
+			
 			ItemStack[] models = { createBinderItem(1000),createBinderItem(1001) };
 			
 			// 最後にすべてまとめて BinderCache へ格納
@@ -119,9 +130,9 @@ public class BinderManager{
 					binderConfig.spawnParticle,
 					binderConfig.translation,
 					bookTransform,
+					cardTransform,
 					models
 			);
-			
 			
 		} catch(IOException e) {
 			plugin.getLogger().severe("binder.json の読み込みに失敗しました: "+ e.getMessage());
@@ -153,9 +164,11 @@ public class BinderManager{
 		});
 		
 		// 当たり判定(Interaction)の召喚+所有者UUIDの書き込み
-		session.interaction = player.getWorld().spawn(getSlotLocation(baseLoc), Interaction.class, entity ->{
+		
+		session.interaction = player.getWorld().spawn(baseLoc, Interaction.class, entity ->{
 			entity.setInteractionWidth(0.25f);
 			entity.setInteractionHeight(0.30f);
+			
 			entity.getPersistentDataContainer().set(ownerKey, PersistentDataType.STRING, uuid.toString());
 		});
 		
@@ -184,21 +197,34 @@ public class BinderManager{
 				this.cache.particleConfig.speed							// 粒が飛び散るスピード  				
 		);
 		
+		// 時間経過でモデルの変更
+		Bukkit.getScheduler().runTaskLater(plugin, () -> {
+		    if (session.bookDisplay.isValid()) {
+		    	session.bookDisplay.setItemStack(this.cache.models[1]);
+		    } else {
+		    	player.sendMessage("§c[Debug] エンティティが既に消滅しています！");
+		    }
+		}, this.cache.delay);
+		
 		// 追従ループ(本、当たり判定、)
 		new BukkitRunnable() {
 			@Override
 			public void run() {
+				// 終了判定(	エンティティ消滅、ログアウト)
 				if(!session.bookDisplay.isValid() || !player.isOnline() || !sessions.containsKey(uuid)) {
 					closeBinder(player);
 					this.cancel();
 					return;
 				}
 				
+				ItemStack mainHand = player.getInventory().getItemInMainHand();
+				if(isCard(mainHand)) return;
+					
 				Location targetLoc = getBinderTargetLocation(player);
 				session.bookDisplay.teleport(targetLoc);
 				
 				if(session.interaction != null && session.interaction.isValid()) {
-					session.interaction.teleport(getSlotLocation(targetLoc));
+					session.interaction.teleport(targetLoc);
 				}
 				if(session.cardDisplay != null && session.cardDisplay.isValid()) {
 					session.cardDisplay.teleport(targetLoc);
@@ -246,7 +272,7 @@ public class BinderManager{
 		displayItem.setAmount(1);
 		
 		// カードのtransformationは後で書く必要がある。
-		Transformation cardTrans = this.cache.BookTrans;
+		Transformation cardTrans = this.cache.CardTrans;
 		
 		session.cardDisplay = player.getWorld().spawn(getBinderTargetLocation(player), ItemDisplay.class, entity -> {
 			entity.setItemStack(displayItem);
@@ -267,22 +293,17 @@ public class BinderManager{
 		return item;
 	}
 	
+	// カードを持っているか判定する
+	private boolean isCard(ItemStack item) {
+		// null または空気(素手)なら false、それ以外なら true
+		return item != null && !item.getType().isAir();
+	}
+	
 	// 座標計算ヘルパー
 	// ここも後で書く必要がある。
 	public Location getBinderTargetLocation(Player player) {
 		Location loc = player.getEyeLocation();
-		loc.setYaw(player.getLocation().getYaw());
+		loc.setPitch(player.getLocation().getPitch() + 30f);
 		return loc;
-	}
-	
-	private Location getSlotLocation(Location baseLoc) {
-		Vector forward = baseLoc.getDirection().normalize();
-		Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
-		Vector up = right.clone().crossProduct(forward).normalize();
-		
-		return baseLoc.clone()
-				.add(right.multiply(3.5 / 16.0))
-				.add(up.multiply((1.0 / 16.0) - 0.15))
-				.add(forward.multiply(-15.0 / 16.0));
 	}
 }
