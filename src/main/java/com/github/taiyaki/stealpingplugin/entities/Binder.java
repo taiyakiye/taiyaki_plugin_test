@@ -5,8 +5,6 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-import org.bukkit.Sound;
-
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
@@ -40,9 +38,9 @@ public class Binder{
 	}
 	
 	public static class Translation{
-		public double x=0.0;
-		public double y=0.0;
-		public double z=0.0;
+		public float x=0.0f;
+		public float y=0.0f;
+		public float z=0.0f;
 	}
 	
 	

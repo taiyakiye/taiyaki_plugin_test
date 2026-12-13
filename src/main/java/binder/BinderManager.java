@@ -23,6 +23,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
@@ -88,22 +89,21 @@ public class BinderManager{
 				binderConfig = gson.fromJson(reader, Binder.class);
 			}
 			
-			float tx = (float)binderConfig.translation.x / 16f;
-			float ty = (float)binderConfig.translation.y / 16f;
-			float tz = (float)binderConfig.translation.z / 16f;
+			binderConfig.translation.x /= 16f;
+			binderConfig.translation.y /= 16f;
+			binderConfig.translation.z /= 16f;
 		
 			float scale = (float)binderConfig.scale;
 			long delay = (long)binderConfig.delay;
 
 			plugin.getLogger().info(String.format(
-					"[Debug:BinderConfig] raw=(%.2f, %.2f, %.2f) -> scaled=(%.3f, %.3f, %.3f), scale=%.2f, delay=%d",
-					binderConfig.translation.x, binderConfig.translation.y, binderConfig.translation.z, 
-					tx, ty, tz, scale, delay
+					"[Debug:BinderConfig] scaled=(%.3f, %.3f, %.3f), scale=%.2f, delay=%d",
+					binderConfig.translation.x, binderConfig.translation.y, binderConfig.translation.z, scale, delay
 			));
 			
 			// Binderのtransformを作成
 			Transformation bookTransform = new Transformation(
-					new Vector3f(tx,ty,tz),
+					new Vector3f(binderConfig.translation.x,binderConfig.translation.y,binderConfig.translation.z),
 					new AxisAngle4f(),
 					new Vector3f(scale,scale,scale),
 					new AxisAngle4f()
@@ -113,7 +113,7 @@ public class BinderManager{
 			float cardScale = (float)scale*0.25f;
 			
 			Transformation cardTransform = new Transformation(
-					new Vector3f(tx,ty,tz),
+					new Vector3f(binderConfig.translation.x,binderConfig.translation.y,binderConfig.translation.z),
 					new AxisAngle4f(),
 					new Vector3f(cardScale, cardScale, cardScale),
 					new AxisAngle4f()
@@ -164,10 +164,13 @@ public class BinderManager{
 		});
 		
 		// 当たり判定(Interaction)の召喚+所有者UUIDの書き込み
+		float hitWidth = 0.25f;
+		float hitHeight = 0.30f;
 		
-		session.interaction = player.getWorld().spawn(baseLoc, Interaction.class, entity ->{
-			entity.setInteractionWidth(0.25f);
-			entity.setInteractionHeight(0.30f);
+		Location hitLoc = getCardHitboxLocation(player, hitHeight);
+		session.interaction = player.getWorld().spawn(hitLoc, Interaction.class, entity ->{
+			entity.setInteractionWidth(hitWidth);
+			entity.setInteractionHeight(hitHeight);
 			
 			entity.getPersistentDataContainer().set(ownerKey, PersistentDataType.STRING, uuid.toString());
 		});
@@ -224,7 +227,7 @@ public class BinderManager{
 				session.bookDisplay.teleport(targetLoc);
 				
 				if(session.interaction != null && session.interaction.isValid()) {
-					session.interaction.teleport(targetLoc);
+					session.interaction.teleport(getCardHitboxLocation(player, hitHeight));
 				}
 				if(session.cardDisplay != null && session.cardDisplay.isValid()) {
 					session.cardDisplay.teleport(targetLoc);
@@ -280,6 +283,22 @@ public class BinderManager{
 			entity.setTransformation(cardTrans);
 		});
 		player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 0.9f);
+	}
+	
+	// Interactionの召喚位置を決めるやつ
+	private Location getCardHitboxLocation(Player player, float hitHeight) {
+		Location eye = player.getEyeLocation();
+		Vector dir = eye.getDirection().normalize(); //　プレイヤーが向いている正面方向
+		
+		// 目の前からバインダーまでの距離へ進める
+		double distance = Math.abs(cache.translation().z);
+		Location loc = eye.clone().add(dir.multiply(distance));
+		
+		// 高さの調整(バインダーのYズレ + カードのYズレ - 当たり判定の半分)
+		double offsetY = -(cache.translation().y + (hitHeight / 2.0) + (1/16.0));
+		loc.add(0, offsetY, 0);
+		
+		return loc;
 	}
 	
 	// 指定した CustomModelData を持つアイテムを生成するヘルパー
