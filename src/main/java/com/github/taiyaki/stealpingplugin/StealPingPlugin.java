@@ -82,7 +82,7 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 				new BinderCardListener(binderManager), this);
 		
 		// config.yml がなければ resources からコピーして自動生成
-		saveDefaultConfig();
+		//saveDefaultConfig();
 		
 		/**
 		 * // 2. Simple Voice Chat APIのサービス登録

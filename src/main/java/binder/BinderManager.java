@@ -33,6 +33,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
 public class BinderManager{
+	private float hitHeight = 0.3f;
+	private float hitWidth = 0.3f;
+	
 	private final StealPingPlugin plugin;
 	private final NamespacedKey ownerKey;
 	private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -103,7 +106,7 @@ public class BinderManager{
 			
 			// Binderのtransformを作成
 			Transformation bookTransform = new Transformation(
-					new Vector3f(binderConfig.translation.x,binderConfig.translation.y,binderConfig.translation.z),
+					new Vector3f(0f,0f,0f),
 					new AxisAngle4f(),
 					new Vector3f(scale,scale,scale),
 					new AxisAngle4f()
@@ -113,7 +116,7 @@ public class BinderManager{
 			float cardScale = (float)scale*0.25f;
 			
 			Transformation cardTransform = new Transformation(
-					new Vector3f(binderConfig.translation.x,binderConfig.translation.y,binderConfig.translation.z),
+					new Vector3f(0f,0f,0f),
 					new AxisAngle4f(),
 					new Vector3f(cardScale, cardScale, cardScale),
 					new AxisAngle4f()
@@ -151,30 +154,29 @@ public class BinderManager{
 	public void openBinder(Player player) {
 		closeBinder(player);
 		UUID uuid = player.getUniqueId();
-		Location baseLoc = getBinderTargetLocation(player);
 		
 		BinderSession session = new BinderSession();
+		 
+		// 当たり判定(interaction)のサイズ指定
+		this.hitHeight = 0.3f;
+		this.hitWidth = 0.3f;
 		
-		// 本(ItemDisplay)の召喚
-		session.bookDisplay = player.getWorld().spawn(baseLoc, ItemDisplay.class, entity -> {
-			// ここにモデルやTransformationの設定を入れる
-			entity.setItemStack(this.cache.models[0]);
-			entity.setBillboard(Billboard.FIXED);
-			entity.setTransformation(this.cache.BookTrans);
-		});
-		
-		// 当たり判定(Interaction)の召喚+所有者UUIDの書き込み
-		float hitWidth = 0.25f;
-		float hitHeight = 0.30f;
-		
-		Location hitLoc = getCardHitboxLocation(player, hitHeight);
-		session.interaction = player.getWorld().spawn(hitLoc, Interaction.class, entity ->{
-			entity.setInteractionWidth(hitWidth);
+		// 当たり判定(Interaction)の召喚
+		// Interaction をバインダーの位置に召喚
+		session.interaction = player.getWorld().spawn(getBinderTargetLocation(player,hitHeight), Interaction.class, entity -> {
 			entity.setInteractionHeight(hitHeight);
+			entity.setInteractionWidth(hitWidth);
 			
 			entity.getPersistentDataContainer().set(ownerKey, PersistentDataType.STRING, uuid.toString());
 		});
 		
+		// ItemDisplay を同じ位置に召喚(translation は0)
+		session.bookDisplay = player.getWorld().spawn(getBinderTargetLocation(player,hitHeight), ItemDisplay.class, entity ->{
+			entity.setItemStack(cache.models()[0]);
+			entity.setBillboard(Billboard.FIXED);
+		});
+		
+		// 所有者UUIDの書き込み
 		sessions.put(uuid, session);
 		
 		// 効果音とパーティクルを出す
@@ -222,16 +224,14 @@ public class BinderManager{
 				
 				ItemStack mainHand = player.getInventory().getItemInMainHand();
 				if(isCard(mainHand)) return;
-					
-				Location targetLoc = getBinderTargetLocation(player);
-				session.bookDisplay.teleport(targetLoc);
 				
-				if(session.interaction != null && session.interaction.isValid()) {
-					session.interaction.teleport(getCardHitboxLocation(player, hitHeight));
-				}
-				if(session.cardDisplay != null && session.cardDisplay.isValid()) {
-					session.cardDisplay.teleport(targetLoc);
-				}
+				Location loc = getBinderTargetLocation(player,hitHeight);
+				
+				// 同じbinderLoc にテレポートさせる
+				session.interaction.teleport(loc);
+				session.bookDisplay.teleport(loc);
+				if(session.cardDisplay != null && session.cardDisplay.isValid())
+					session.cardDisplay.teleport(loc);
 			}
 		}.runTaskTimer(plugin, 1L, 2L);
 	}
@@ -277,28 +277,12 @@ public class BinderManager{
 		// カードのtransformationは後で書く必要がある。
 		Transformation cardTrans = this.cache.CardTrans;
 		
-		session.cardDisplay = player.getWorld().spawn(getBinderTargetLocation(player), ItemDisplay.class, entity -> {
+		session.cardDisplay = player.getWorld().spawn(getBinderTargetLocation(player,hitHeight), ItemDisplay.class, entity -> {
 			entity.setItemStack(displayItem);
 			entity.setBillboard(Billboard.FIXED);
 			entity.setTransformation(cardTrans);
 		});
 		player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 0.9f);
-	}
-	
-	// Interactionの召喚位置を決めるやつ
-	private Location getCardHitboxLocation(Player player, float hitHeight) {
-		Location eye = player.getEyeLocation();
-		Vector dir = eye.getDirection().normalize(); //　プレイヤーが向いている正面方向
-		
-		// 目の前からバインダーまでの距離へ進める
-		double distance = Math.abs(cache.translation().z);
-		Location loc = eye.clone().add(dir.multiply(distance));
-		
-		// 高さの調整(バインダーのYズレ + カードのYズレ - 当たり判定の半分)
-		double offsetY = -(cache.translation().y + (hitHeight / 2.0) + (1/16.0));
-		loc.add(0, offsetY, 0);
-		
-		return loc;
 	}
 	
 	// 指定した CustomModelData を持つアイテムを生成するヘルパー
@@ -320,9 +304,27 @@ public class BinderManager{
 	
 	// 座標計算ヘルパー
 	// ここも後で書く必要がある。
-	public Location getBinderTargetLocation(Player player) {
-		Location loc = player.getEyeLocation();
-		loc.setPitch(player.getLocation().getPitch() + 30f);
-		return loc;
+	public Location getBinderTargetLocation(Player player, float hitHeight) {
+		Binder.Translation trans = cache.translation();
+		
+		// プレイヤーの目の位置と視線方向を取得
+		Location eye = player.getEyeLocation();
+		Vector forward = eye.getDirection().normalize();
+		Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
+		Vector up = right.clone().crossProduct(forward).normalize();
+		
+		// 視線方向に合わせたワールド座標(Location)に変換
+		Location targetLoc = eye.clone()
+				.add(right.multiply(trans.x))
+				.add(up.multiply(trans.y))
+				.add(forward.multiply(Math.abs(trans.z)));
+		
+		// Interaction の高さ調整
+		if(hitHeight > 0.0f)
+			targetLoc.subtract(0, hitHeight / 2.0f, 0);
+		
+		targetLoc.setPitch(player.getLocation().getPitch() + 30f);
+		
+		return targetLoc;
 	}
 }
