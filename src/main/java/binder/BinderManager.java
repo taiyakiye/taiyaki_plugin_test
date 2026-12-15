@@ -159,11 +159,11 @@ public class BinderManager{
 		 
 		// 当たり判定(interaction)のサイズ指定
 		this.hitHeight = 0.3f;
-		this.hitWidth = 0.3f;
+		this.hitWidth = 1.1f;
 		
 		// 当たり判定(Interaction)の召喚
 		// Interaction をバインダーの位置に召喚
-		session.interaction = player.getWorld().spawn(getBinderTargetLocation(player,hitHeight), Interaction.class, entity -> {
+		session.interaction = player.getWorld().spawn(getBinderTargetLocation(player, hitHeight), Interaction.class, entity -> {
 			entity.setInteractionHeight(hitHeight);
 			entity.setInteractionWidth(hitWidth);
 			
@@ -230,6 +230,7 @@ public class BinderManager{
 				// 同じbinderLoc にテレポートさせる
 				session.interaction.teleport(loc);
 				session.bookDisplay.teleport(loc);
+				
 				if(session.cardDisplay != null && session.cardDisplay.isValid())
 					session.cardDisplay.teleport(loc);
 			}
@@ -303,28 +304,39 @@ public class BinderManager{
 	}
 	
 	// 座標計算ヘルパー
-	// ここも後で書く必要がある。
-	public Location getBinderTargetLocation(Player player, float hitHeight) {
-		Binder.Translation trans = cache.translation();
-		
-		// プレイヤーの目の位置と視線方向を取得
+	public Location getInteractionLocation(Player player, Location binderLoc) {
 		Location eye = player.getEyeLocation();
 		Vector forward = eye.getDirection().normalize();
-		Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
-		Vector up = right.clone().crossProduct(forward).normalize();
-		
-		// 視線方向に合わせたワールド座標(Location)に変換
-		Location targetLoc = eye.clone()
-				.add(right.multiply(trans.x))
-				.add(up.multiply(trans.y))
-				.add(forward.multiply(Math.abs(trans.z)));
-		
-		// Interaction の高さ調整
-		if(hitHeight > 0.0f)
-			targetLoc.subtract(0, hitHeight / 2.0f, 0);
-		
-		targetLoc.setPitch(player.getLocation().getPitch() + 30f);
-		
-		return targetLoc;
+		return eye.clone()
+				.add(forward.multiply(0.5))
+				.subtract(0, 0.3, 0);
+	}
+	
+	public Location getBinderTargetLocation(Player player, float hitHeight) {
+	    Binder.Translation trans = cache.translation();
+
+	    // 1. 基準を「目の位置」ではなく「足元（player.getLocation()）」にする
+	    Location base = player.getLocation();
+
+	    // 2. 上下の向き（Pitch）を完全に無視した「水平な前方向（forward）」を作る
+	    Location horizontalLoc = base.clone();
+	    horizontalLoc.setPitch(0.0f);
+
+	    Vector forward = horizontalLoc.getDirection().normalize();
+	    Vector right = new Vector(-forward.getZ(), 0, forward.getX()).normalize();
+
+	    // 3. 足元の Y 座標を基準に、水平方向（前後・左右）と固定の高さ（trans.y）を足す
+	    Location targetLoc = base.clone()
+	            .add(right.multiply(trans.x))
+	            .add(0, 1.4-trans.y, 0) // 目線(1.62から計算)
+	            .add(forward.multiply(Math.abs(trans.z)));
+
+	    // 4. Interaction 用の高さ調整
+	    targetLoc.subtract(0, 0.3, 0);
+
+	    // 5. 固定の傾き(30度)
+	    targetLoc.setPitch(30.0f);
+
+	    return targetLoc;
 	}
 }
