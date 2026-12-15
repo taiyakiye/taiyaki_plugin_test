@@ -309,7 +309,31 @@ public class BinderManager{
 		Vector normal = center.getDirection().normalize();
 		
 		// バインダーから見た「右方向」と「上方向」のベクトル
-		Vector right = new Vector(-normal.getZ(), 0, normal.getX()).
+		Vector right = new Vector(-normal.getZ(), 0, normal.getX()).normalize();
+		Vector up = right.clone().crossProduct(normal).normalize();
+		
+		// プレイヤーの視線(直線)とバインダーの平面がぶつかる距離 t を計算
+		Location eye = player.getEyeLocation();
+		Vector dir = eye.getDirection().normalize();
+		double denom = normal.dot(dir);
+		
+		// 視線がバインダーの面とほぼ平面な場合は計算不能なのではじく
+		if(Math.abs(denom) < 1e-6) return;
+		
+		double t = center.toVector().subtract(eye.toVector()).dot(normal) / denom;
+		if(t<0) return; // 視線の後ろ側にある場合は無視
+		
+		// 視線とバインダー表面が交叉したワールド座標
+		Vector hitPoint = eye.toVector().add(dir.multiply(t));
+		
+		// バインダー中心からのズレ(localX, localY) に変換
+		Vector offset = hitPoint.subtract(center.toVector());
+		double localX = offset.dot(right);
+		double localY = offset.dot(up);
+		
+		player.sendMessage(String.format("§eクリック位置: X=%.3f, Y=%.3f（px換算: X=%.1f, Y=%.1f）",
+				localX, localY, localX * 16.0, localY * 16.0)
+		);
 	}
 	
 	// 指定した CustomModelData を持つアイテムを生成するヘルパー

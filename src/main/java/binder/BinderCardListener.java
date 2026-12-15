@@ -34,6 +34,8 @@ public class BinderCardListener implements Listener{
 		
 		// 本人ならカードの張り付け・剥がしを実行
 		binderManager.toggleCard(player, player.getInventory().getItemInMainHand());
+		
+		binderManager.onInteractBinder(event);
 	}
 	
 	@EventHandler
