@@ -18,6 +18,8 @@ import org.bukkit.entity.Display.Billboard;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -246,7 +248,11 @@ public class BinderManager{
 		if(session.cardDisplay != null && session.cardDisplay.isValid()) session.cardDisplay.remove();
 	}
 	
-	// BinderCardListener から呼ばれる処理
+	/**
+	 * BinderCardListener から呼ばれる処理
+	 * @param interaction
+	 * @return
+	 */
 	
 	// クリックされた Interaction の持ち主UUIDを返す(バインダー以外のものなら null)
 	public UUID getInteractionOwner(Interaction interaction) {
@@ -284,6 +290,26 @@ public class BinderManager{
 			entity.setTransformation(cardTrans);
 		});
 		player.playSound(player.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1.0f, 0.9f);
+	}
+	
+	// クリックした座標を返すやつ
+	public void onInteractBinder(PlayerInteractEntityEvent event) {
+		// 手以外でクリックされたらキャンセル
+		if(event.getHand() != EquipmentSlot.HAND) return;
+		// クリックされた対象がInteractionでなければキャンセル
+		if(!(event.getRightClicked() instanceof Interaction interaction)) return;
+		
+		Player player = event.getPlayer();
+		// ここで自分のバインダーの Interaction かどうかのチェックを入れる
+		
+		// バインダーの中心座標と向き(Yaw / Pitch)を取得
+		Location center = getBinderTargetLocation(player, hitHeight);
+		
+		// バインダーの裏表の法線ベクトル
+		Vector normal = center.getDirection().normalize();
+		
+		// バインダーから見た「右方向」と「上方向」のベクトル
+		Vector right = new Vector(-normal.getZ(), 0, normal.getX()).
 	}
 	
 	// 指定した CustomModelData を持つアイテムを生成するヘルパー
