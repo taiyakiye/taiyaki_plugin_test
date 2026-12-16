@@ -70,7 +70,6 @@ public final class StealPingPlugin extends JavaPlugin implements CommandExecutor
 				new LoginListener(this.ipManager),
 				this
 			);
-		
 		/*
 		 * getServer().getPluginManager().registerEvents(
 				new ChatSoundListener(this), 
