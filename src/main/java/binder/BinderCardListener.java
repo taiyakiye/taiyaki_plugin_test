@@ -1,8 +1,10 @@
 package binder;
 
+import java.util.Map;
 import java.util.UUID;
 
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.entity.Display.Billboard;
 import org.bukkit.entity.Interaction;
@@ -17,8 +19,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
-
-import binder.BinderLayout.BinderSession;
 
 public class BinderCardListener implements Listener{
 	private final BinderManager binderManager;
@@ -50,8 +50,12 @@ public class BinderCardListener implements Listener{
 	
 	// カードの張り付け / 剥がしを切り替える
 		public void toggleCard(Player player, ItemStack handItem) {
+			Map<UUID, BinderManager.BinderSession> sessions = binderManager.getSessions();
+			
 			UUID uuid = player.getUniqueId();
-			BinderSession session = sessions.get(uuid);
+			BinderManager.BinderSession session = sessions.get(uuid);
+			BinderManager.BinderCache cache = binderManager.getCache();
+			
 			if(session == null) return;
 			
 			// すでにカードが貼ってあれば剥がす
@@ -70,9 +74,10 @@ public class BinderCardListener implements Listener{
 			displayItem.setAmount(1);
 			
 			// カードのtransformationは後で書く必要がある。
-			Transformation cardTrans = this.cache.CardTrans;
+			Transformation cardTrans = cache.CardTrans();
 			
-			session.cardDisplay = player.getWorld().spawn(getBinderTargetLocation(player,hitHeight), ItemDisplay.class, entity -> {
+			float hitHeight = binderManager.getHitHeight();
+			session.cardDisplay = player.getWorld().spawn(binderManager.getBinderTargetLocation(player,hitHeight), ItemDisplay.class, entity -> {
 				entity.setItemStack(displayItem);
 				entity.setBillboard(Billboard.FIXED);
 				entity.setTransformation(cardTrans);
@@ -89,10 +94,11 @@ public class BinderCardListener implements Listener{
 			if(!(event.getRightClicked() instanceof Interaction interaction)) return;
 			
 			Player player = event.getPlayer();
+			Map<UUID, BinderManager.BinderSession> sessions = binderManager.getSessions();
 			
 			// ★ここで自分のバインダーの Interaction かどうかのチェックを入れる
 			// プレイヤーのUUID から session を取得する
-			BinderSession session = sessions.get(player.getUniqueId());
+			BinderManager.BinderSession session = sessions.get(player.getUniqueId());
 			
 			// バインダーを開いていなければ無視
 			if(session == null || session.bookDisplay == null || !session.bookDisplay.isValid())
@@ -134,10 +140,41 @@ public class BinderCardListener implements Listener{
 			player.sendMessage(String.format("§eクリック位置: X=%.3f, Y=%.3f（px換算: X=%.1f, Y=%.1f）",
 					localX, localY, localX * 16.0, localY * 16.0)
 			);
+			
+			// BinderLayout を使ってスロットを特定
+			int nearestSlot = BinderLayout.findNearestSlot(localX * 16.0, localY * 16.0);
+			if (nearestSlot == -1) return;
+			
+			Location cardLoc = BinderLayout.getSlotLocation(center, right, up, normal, nearestSlot);
+			ItemStack handItem = player.getInventory().getItemInMainHand();
+			
+			public BinderLayout.BinderSlot[] slots = BinderLayout.createDefaultSlots();
+			
+			if(handItem.getType().isAir()) {
+				
+				// 素手クリック:回収
+				if(BinderLayout.getSlotCoordsPx() != null) {
+					// isValid 使えないらしい。
+					if(slots[nearestSlot].isValid()) {
+						slots[nearestSlot].remove();
+					}
+					
+					cardDisplay[nearestSlot] = null;
+					player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.8f, 1.2f);
+				}
+			} else {
+				// アイテム所持クリック: 配置・更新
+				if(cardDisplay[nearestSlot] != null && cardDisplay[nearestSlot]) {
+					cardDisplay[nearestSlot].setItemStack(handItem.clone());
+				}
+			}
+			
 		}
 
 		// クリックされた Interaction の持ち主UUIDを返す(バインダー以外のものなら null)
 		public UUID getInteractionOwner(Interaction interaction) {
+			NamespacedKey ownerKey = binderManager.getOwnerKey();
+			
 			String str = interaction.getPersistentDataContainer().get(ownerKey, PersistentDataType.STRING);
 			return (str != null) ? UUID.fromString(str) : null;
 		}

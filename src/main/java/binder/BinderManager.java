@@ -35,6 +35,14 @@ public class BinderManager{
 	private float hitHeight = 0.3f;
 	private float hitWidth = 0.3f;
 	
+	public float getHitHeight() {
+		return hitHeight;
+	}
+
+	public void setHitHeight(float hitHeight) {
+		this.hitHeight = hitHeight;
+	}
+
 	private final StealPingPlugin plugin;
 	private final NamespacedKey ownerKey;
 	private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
@@ -56,7 +64,7 @@ public class BinderManager{
 	) {}
 	
 	// 一人分の召喚中エンティティをひとまとめにする内部クラス
-	private static class BinderSession{
+	public static class BinderSession{
 		ItemDisplay bookDisplay;
 		Interaction interaction;
 		ItemDisplay cardDisplay;
@@ -65,6 +73,22 @@ public class BinderManager{
 	// Mapはこの一つのみ
 	private final Map<UUID, BinderSession> sessions = new HashMap<>();
 	
+	public BinderCache getCache() {
+		return cache;
+	}
+
+	public void setCache(BinderCache cache) {
+		this.cache = cache;
+	}
+
+	public NamespacedKey getOwnerKey() {
+		return ownerKey;
+	}
+
+	public Map<UUID, BinderSession> getSessions() {
+		return sessions;
+	}
+
 	public BinderManager(StealPingPlugin plugin) {
 		this.plugin = plugin;
 		this.ownerKey = new NamespacedKey(plugin, "binder_owner");
